@@ -52,6 +52,7 @@
   },
   "devDependencies": {
     "@types/jquery": "^3.5.5",
+    "@types/minimatch": "^6.0.0",
     "@types/react-bootstrap": "^0.32.25",
     "@types/react-router-dom": "^5.1.7"
   }

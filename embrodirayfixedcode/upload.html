@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Embroidery Digitizer</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      margin-top: 60px;
+    }
+    select, button, input {
+      margin: 10px;
+      padding: 8px;
+      font-size: 16px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h2>Embroidery Digitizer</h2>
+
+  <!-- SVG file upload -->
+  <input type="file" id="image" accept=".svg" />
+
+  <br>
+
+  <!-- Output format -->
+  <select id="extension">
+    <option value="">Select Output Format</option>
+    <option>PES</option>
+    <option>PEC</option>
+    <option>DST</option>
+    <option>EXP</option>
+    <option>JST</option>
+    <option>VP3</option>
+    <option>U01</option>
+  </select>
+
+  <br>
+
+  <!-- Fill -->
+  <label>
+    <input type="radio" name="fill" value="true"> Filled
+  </label>
+
+  <label>
+    <input type="radio" name="fill" value="false"> Not Filled
+  </label>
+
+  <br>
+
+  <!-- Submit -->
+  <button onclick="sendFile()">Digitize</button>
+
+  <p id="status"></p>
+
+  <script>
+    const API_ENDPOINT = "http://localhost:5000"; 
+    // change if your backend runs elsewhere
+
+    function sendFile() {
+
+      const fileInput = document.getElementById("image");
+      const extension = document.getElementById("extension").value;
+      const fill = document.querySelector('input[name="fill"]:checked');
+
+      if (!fileInput.files.length) {
+        alert("Upload SVG file");
+        return;
+      }
+
+      if (!extension) {
+        alert("Choose output format");
+        return;
+      }
+
+      if (!fill) {
+        alert("Choose fill option");
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append("image", fileInput.files[0]);
+      formData.append("extension", "." + extension.toLowerCase());
+      formData.append("fill", fill.value);
+
+      document.getElementById("status").innerText = "Processing...";
+fetch(API_ENDPOINT + "/api/digitize", {
+        method: "POST",
+        body: formData
+      })
+      .then(res => res.json())
+      .then(data => {
+        console.log(data);
+
+        document.getElementById("status").innerText = "Done!";
+
+        // If backend returns file URL
+        if (data.file) {
+          window.open(data.file);
+        }
+
+        // If backend returns base64 or blob you can handle here
+      })
+      .catch(err => {
+        console.error(err);
+        document.getElementById("status").innerText = "Error";
+      });
+    }
+  </script>
+
+</body>
+</html>

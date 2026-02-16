@@ -14,7 +14,7 @@ app.config["IMAGE_UPLOADS"] = "uploads"
 app.config["OUTPUT_FOLDER"] = "outputFolder"
 app.config["TEMP_FOLDER"] = "tempFolder"
 app.config["ALLOWED_IMAGE_EXT"] = ["SVG"]
-app.config["MAX_FILE_SIZE"] = 0.25 * 1024 * 1024
+app.config["MAX_FILE_SIZE"] = 5 * 1024 * 1024
 app.config['CORS_HEADERS'] = 'Content-Type'
 
 
@@ -52,14 +52,29 @@ def allowed_file_size(f):
 
 def convert_to_array(gcode):
     full = []
+
     for line in gcode.splitlines():
-        if "G00" in line:
-            x = float(line[line.index('X') + 1: line.index(' ', line.index('X'))])
-            y = float(line[line.index("Y") + 1:])
-            full.append([x,y])
-        elif "M00" in line:
-            full.append([500000000,500000000])
-    return (full)
+        line = line.strip()
+
+        if line.startswith("G"):
+            parts = line.split()
+
+            x = None
+            y = None
+
+            for part in parts:
+                if part.startswith("X"):
+                    x = float(part[1:])
+                elif part.startswith("Y"):
+                    y = float(part[1:])
+
+            if x is not None and y is not None:
+                full.append([x, y])
+
+        elif line.startswith("M00") or line.startswith("M30"):
+            full.append([500000000, 500000000])
+
+    return full
 
 
 # @app.route("/")
@@ -173,55 +188,81 @@ def convert_to_array(gcode):
 # #     return render_template("sim.html")
 
 @app.route("/api/digitize", methods=["POST"])
-@cross_origin() 
+@cross_origin()
 def upload():
     print("REQ")
-    if request.files:
-        ext = request.form["extension"]
-        fillcheck = request.form.get("fill")
+    print("REQ RECEIVED")
+    print("FILES:", request.files)
+    print("FORM:", request.form)
 
-        fill = fillcheck == "true"
-        image = request.files["image"]
+    if "image" not in request.files:
+        return make_response("Missing image file", 400)
 
-        if not allowed_file_size(image):
-            return make_response(
-                "Error: Filesize too large",
-                400
-            )
+    if "extension" not in request.form:
+        return make_response("Missing extension", 400)
 
-        if image.filename == "":
-            return make_response(
-                "Error: Image must have a filename",
-                400
-            )
+    ext = request.form["extension"]
+    fillcheck = request.form.get("fill")
+    fill = fillcheck == "true"
+    image = request.files["image"]
 
-        if not allowed_image(image.filename):
-            return make_response(
-                "Error: Uploading image",
-                400
-            )
-        else:
-            filename = secure_filename(image.filename)
-            image.save(os.path.join(app.config["IMAGE_UPLOADS"], filename))
+    if not allowed_file_size(image):
+        return make_response("Error: Filesize too large", 400)
 
-            print("saved into " + app.config["IMAGE_UPLOADS"])
+    if image.filename == "":
+        return make_response("Error: Image must have a filename", 400)
 
-            embroideryDone = createEmbroidery(filename, ext, 12, fill)
-            gfile = open("tempFolder/" + filename + ".gcode")
-            gcodeArray = convert_to_array(gfile.read())
+    if not allowed_image(image.filename):
+        return make_response("Error: Uploading image", 400)
 
-            uid = str(uuid.uuid4())
+    # ---------------- SAVE FILE ----------------
+    filename = secure_filename(image.filename)
+    image.save(os.path.join(app.config["IMAGE_UPLOADS"], filename))
+    print("saved into " + app.config["IMAGE_UPLOADS"])
 
-            file_ids[uid] = [filename, ext]
+# ---------------- DIGITIZE ----------------
+    embroideryDone = createEmbroidery(filename, ext, 12, fill)
 
-            resp = {
-                "file": filename + ext,
-                "gcode": gcodeArray,
-                "uid": uid,
-                "toast": embroideryDone
-            }
+# ---------------- FIND REAL GCODE FILE ----------------
+    import glob
+    import time
 
-            return jsonify(resp)
+    temp_dir = app.config["TEMP_FOLDER"]
+
+    # wait briefly for file creation
+    time.sleep(0.2)
+
+    gcode_files = glob.glob(os.path.join(temp_dir, "*.gcode"))
+
+    if not gcode_files:
+        return make_response("No gcode file generated", 500)
+
+    # choose newest file (the one just generated)
+    latest_gcode = max(gcode_files, key=os.path.getctime)
+
+    print("READING GCODE:", latest_gcode)
+
+    with open(latest_gcode, "r") as f:
+        content = f.read()
+
+    print("GCODE SIZE:", len(content))
+
+    gcodeArray = convert_to_array(content)
+    print("PARSED STITCHES:", len(gcodeArray))
+
+    # ---------------- RESPONSE ----------------
+    uid = str(uuid.uuid4())
+    file_ids[uid] = [filename, ext]
+
+    resp = {
+        "file": filename + ext,
+        "gcode": gcodeArray,
+        "uid": uid,
+        "toast": embroideryDone
+    }
+
+    return jsonify(resp)
+
 
     return make_response(
         "Error: Upload Failed",
